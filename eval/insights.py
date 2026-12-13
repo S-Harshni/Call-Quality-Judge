@@ -18,7 +18,7 @@ def main() -> None:
     best = best_config(ev)
     data = json.loads((ROOT / "data" / "eval_set.json").read_text(encoding="utf-8"))
     rows = {r["id"]: r for r in data["rows"] if r["subset"] == "real"}
-    preds = [json.loads(l) for l in (ROOT / "results" / "judgments.jsonl").read_text(encoding="utf-8").splitlines()]
+    preds = [json.loads(line) for line in (ROOT / "results" / "judgments.jsonl").read_text(encoding="utf-8").splitlines()]
     preds = [p for p in preds if p["config"] == best and p["id"] in rows]
     db = ROOT / "out" / "insights.db"
     db.parent.mkdir(exist_ok=True)

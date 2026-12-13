@@ -194,3 +194,11 @@ audio { width: 100%; max-width: 420px; margin-top: 6px; }
 .rubric .card h3 { margin-bottom: 4px; }
 pre.cmd { background: var(--wash); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 13px; }
 @media (max-width: 760px) { .explorer, .rubric { grid-template-columns: 1fr; } .msg { max-width: 100%; } }
+
+/* Paste-a-transcript tab */
+textarea { width: 100%; margin-top: 6px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); background: var(--page);
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px; resize: vertical; }
+.err { color: var(--bad); font-weight: 600; }
+.demo-note { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--grid); }
+:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

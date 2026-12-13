@@ -30,6 +30,13 @@ hinglish_repeat_question: 5/6 checks passed  (2.7s)
   PASS  Polite tone
 ```
 
+![Try your own call: rule checks running in the browser](docs/screenshots/try-desktop.png)
+
+The live page has two parts: the **recorded evaluation** (every verdict, chart and table comes from `results/`, produced by
+running the judge with Qwen 2.5 3B on Ollama) and a **"Try your own call" tab** that runs the three rule checks on a
+pasted transcript in your browser. The page does not call any LLM, so compliance, outcome and tone are not scored there;
+it says so next to the results.
+
 ## The six checks
 
 | Check | Fails when | Decided by |
@@ -43,10 +50,14 @@ hinglish_repeat_question: 5/6 checks passed  (2.7s)
 
 ## How the judge works
 
-```text
-transcript ──► rules (callqa/rules.py) ─────────────► language, repeated questions, next step
-           ├─► one focused LLM prompt per check ────► compliance, tone      ──► evidence gate: the quote must be the
-           └─► LLM extracts facts + the ending ──► code applies the lending rules ──► outcome      agent's own words
+```mermaid
+flowchart LR
+  T[Transcript] --> R[Rules: callqa/rules.py] --> V1[Language, repeated questions, next step]
+  T --> P[One focused LLM prompt per check] --> G{Evidence gate: quote must be the agent's words}
+  G --> V2[Compliance, tone]
+  T --> F[LLM extracts facts + ending] --> C[Code applies lending rules] --> V3[Outcome]
+  L[(Provider: Ollama or OpenAI-compatible)] -.-> P
+  L -.-> F
 ```
 
 - **Rules where code is exact.** Script detection plus a romanised-Hindi word list tags each sentence's language;
@@ -142,13 +153,33 @@ disagreements are reported as findings, not counted as judge errors. Two calls a
 
 ## Run it
 
+No LLM at hand? The demo mode runs the three rule checks only and labels its output as such:
+
+```bash
+pip install -r requirements.txt
+python -m callqa score --demo examples/*.txt
+```
+
+Full judge, local and free with Ollama (the default provider):
+
 ```bash
 ollama pull qwen2.5:3b
-pip install -r requirements.txt
 python -m callqa score examples/*.txt                  # scorecards (hybrid judge)
 python -m callqa score my_call.txt --json              # machine-readable
 python -m callqa batch data/calls.db --out out/judged.db   # every call into SQLite
 ```
+
+Or any OpenAI-compatible API (OpenAI, Groq, vLLM, LM Studio...). Copy `.env.example` and export the values:
+
+| Variable | Meaning |
+|---|---|
+| `CALLQA_PROVIDER` | `ollama` (default) or `openai` |
+| `CALLQA_BASE_URL` | API base; defaults to `http://localhost:11434` / `https://api.openai.com/v1` |
+| `CALLQA_API_KEY` | bearer token for the `openai` provider |
+| `CALLQA_MODEL` | model name (default `qwen2.5:3b`) |
+
+The OpenAI-compatible path is covered by a unit test with a mocked HTTP call; it has **not** been run against a live
+hosted API, and all published numbers are from Qwen 2.5 3B on Ollama. Other models will score differently.
 
 Transcripts are plain text, one turn per line: `Agent: ...` / `Customer: ...`.
 
@@ -156,7 +187,8 @@ Reproduce the evaluation:
 
 ```bash
 python eval/build_dataset.py && python eval/run_eval.py && python eval/insights.py && python eval/report.py
-pytest -q
+pytest -q        # unit tests, incl. a parity test that the browser rules (docs/rules.js) match rules.py on 280+ calls
+ruff check .
 ```
 
 ## Project structure
@@ -170,10 +202,10 @@ callqa/
   numbers.py      Indian amount parser (lakh, crore, Hindi number words)
   labels.py       reference labels from the agent's logs and defect injection
   transcript.py   load calls from text files or the voice agent's SQLite database
-  llm.py          Ollama client with an on-disk cache
+  llm.py          Ollama / OpenAI-compatible client with an on-disk cache
 eval/             dataset, evaluation, SQL insights, README tables, page data
 sql/insights.sql  quality report queries
-docs/             project page (GitHub Pages)
+docs/             project page (GitHub Pages); rules.js is the browser port of the rule checks
 examples/         four transcripts to try
 ```
 

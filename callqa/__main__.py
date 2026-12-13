@@ -6,11 +6,12 @@
 """
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
 
-from .judge import VARIANTS, judge
+from .judge import VARIANTS, judge, judge_rules_only
 from .llm import ChatModel
 from .rubric import BY_ID, CHECK_IDS
 from .transcript import from_file, load_db
@@ -49,9 +50,22 @@ def main(argv=None) -> None:
     b.add_argument("db", type=Path)
     b.add_argument("--out", type=Path, default=ROOT / "out" / "judged.db")
     for p in (s, b):
-        p.add_argument("--model", default="qwen2.5:3b")
+        p.add_argument("--model", default=os.environ.get("CALLQA_MODEL", "qwen2.5:3b"))
         p.add_argument("--variant", default="hybrid", choices=VARIANTS)
+    s.add_argument("--demo", action="store_true", help="offline demo: run only the 3 rule checks, no LLM provider needed")
     args = ap.parse_args(argv)
+    if args.cmd == "score" and args.demo:
+        for f in args.files:
+            call = from_file(f)
+            verdicts = judge_rules_only(call)
+            if args.json:
+                print(json.dumps({"call": call.call_id, "mode": "demo (rule checks only)", "checks": {k: vars(v) for k, v in verdicts.items()}},
+                                 ensure_ascii=False, indent=1))
+                continue
+            print(f"\n{call.call_id}: DEMO MODE, rule checks only (compliance, outcome and tone need an LLM provider)")
+            for cid, v in verdicts.items():
+                print(f"  {'FAIL' if v.fail else 'PASS'}  {BY_ID[cid].name}" + (f"  turn {v.turn}: {v.quote!r}" if v.fail else ""))
+        return
     llm = ChatModel(args.model, cache=ROOT / "out" / "llm_cache.jsonl")
     ex = examples() if args.variant == "few_shot" else None
 

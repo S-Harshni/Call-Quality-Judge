@@ -18,7 +18,7 @@ from pathlib import Path
 import yaml
 
 from .rubric import CHECK_IDS
-from .transcript import Call, Turn
+from .transcript import Call
 
 FLOW = yaml.safe_load((Path(__file__).resolve().parents[1] / "data" / "home_loan_flow.yaml").read_text(encoding="utf-8"))
 QUESTIONS = {f: v for f, v in FLOW["questions"].items()}

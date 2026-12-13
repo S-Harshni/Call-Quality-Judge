@@ -145,6 +145,12 @@ def judge_per_check(llm, call: Call, seed: int = 7, rules: bool = False) -> Scor
     return Scorecard(call.call_id, verdicts, ok_all, total)
 
 
+def judge_rules_only(call: Call) -> dict[str, Verdict]:
+    """Demo / offline mode: only the three rule checks, no LLM. The other checks are not scored."""
+    from .rules import RULES
+    return {cid: Verdict(cid, *RULES[cid](call), True) for cid in RULES}
+
+
 def judge(llm, call: Call, variant: str = "few_shot", examples: list[tuple[Call, dict]] | None = None, seed: int = 7) -> Scorecard:
     if variant in ("per_check", "hybrid"):
         return judge_per_check(llm, call, seed, rules=variant == "hybrid")
