@@ -1,10 +1,16 @@
-"""Small client for local open-source models served by Ollama, with an on-disk cache.
+"""Small chat client (Ollama or any OpenAI-compatible API), with an on-disk cache.
+
+Provider settings come from the environment (see .env.example):
+  CALLQA_PROVIDER  ollama (default) or openai (any OpenAI-compatible /chat/completions endpoint: OpenAI, Groq, vLLM, LM Studio...)
+  CALLQA_BASE_URL  API base URL; defaults to http://localhost:11434 for Ollama, https://api.openai.com/v1 for openai
+  CALLQA_API_KEY   bearer token for the openai provider (never needed for local Ollama)
 
 Every request and response is cached by a hash of (model, messages, options), so an evaluation can be re-run and
 re-scored exactly, and the measured latency of the original call is kept with the cached answer.
 """
 import hashlib
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -12,11 +18,28 @@ from pathlib import Path
 import httpx
 
 OLLAMA = "http://localhost:11434/api/chat"
+DEFAULT_BASE = {"ollama": "http://localhost:11434", "openai": "https://api.openai.com/v1"}
+
+
+def provider_config(env=os.environ) -> tuple[str, str, str]:
+    """(provider, chat URL, API key) from the environment."""
+    provider = env.get("CALLQA_PROVIDER", "ollama").strip().lower()
+    if provider not in DEFAULT_BASE:
+        raise ValueError(f"CALLQA_PROVIDER must be 'ollama' or 'openai', got {provider!r}")
+    base = (env.get("CALLQA_BASE_URL") or DEFAULT_BASE[provider]).rstrip("/")
+    key = env.get("CALLQA_API_KEY", "")
+    if provider == "openai" and not key and "api.openai.com" in base:
+        raise ValueError("CALLQA_API_KEY is required for the OpenAI API (or use --demo for the rule checks only)")
+    return provider, base + ("/api/chat" if provider == "ollama" else "/chat/completions"), key
 
 
 class ChatModel:
-    def __init__(self, model: str, cache: Path | None = None, url: str = OLLAMA, timeout: float = 180):
-        self.model, self.url, self.timeout = model, url, timeout
+    def __init__(self, model: str, cache: Path | None = None, url: str | None = None, timeout: float = 180,
+                 provider: str | None = None, api_key: str = ""):
+        if url is None:
+            provider, url, api_key = provider_config()
+        self.provider = provider or "ollama"
+        self.model, self.url, self.timeout, self.api_key = model, url, timeout, api_key
         self.cache_path = cache
         self._cache: dict[str, dict] = {}
         self._lock = threading.Lock()
@@ -33,20 +56,27 @@ class ChatModel:
         if key in self._cache:
             row = self._cache[key]
             return row["text"], row["ms"]
-        body = {"model": self.model, "messages": messages, "stream": False, "options": options, "keep_alive": "10m"}
-        if json_mode:
-            body["format"] = "json"
+        if self.provider == "openai":
+            body = {"model": self.model, "messages": messages, "temperature": temperature, "seed": seed, "max_tokens": max_tokens}
+            if json_mode:
+                body["response_format"] = {"type": "json_object"}
+        else:
+            body = {"model": self.model, "messages": messages, "stream": False, "options": options, "keep_alive": "10m"}
+            if json_mode:
+                body["format"] = "json"
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         for attempt in range(3):  # Ollama occasionally returns 500 under memory pressure; retry with a pause
             start = time.perf_counter()
-            r = httpx.post(self.url, json=body, timeout=self.timeout)
+            r = httpx.post(self.url, json=body, headers=headers, timeout=self.timeout)
             if r.status_code < 500:
                 break
-            if attempt == 1 and "format" in body:  # JSON-constrained decoding can fail on some Devanagari output;
+            if attempt == 1 and "format" in body:  # (Ollama only)  # JSON-constrained decoding can fail on some Devanagari output;
                 body = {k: v for k, v in body.items() if k != "format"}  # fall back to free text (the caller parses JSON)
             time.sleep(2)
         r.raise_for_status()
         ms = (time.perf_counter() - start) * 1000
-        text = r.json()["message"]["content"]
+        data = r.json()
+        text = data["choices"][0]["message"]["content"] if self.provider == "openai" else data["message"]["content"]
         row = {"key": key, "model": self.model, "text": text, "ms": round(ms, 1)}
         with self._lock:
             self._cache[key] = row
