@@ -22,6 +22,23 @@ function highlight(text, quotes) {
   return el;
 }
 
+const SAMPLE = `Customer: Haan ji, main Amit bol raha hoon.
+Agent: Namaste Amit ji, main Priya, Ghar Home Loans se. Kya abhi do minute baat kar sakte hain?
+Customer: Haan, boliye.
+Agent: Property kis city mein hai?
+Customer: Lucknow mein, flat final ho gaya hai.
+Agent: Aapko lagbhag kitna loan chahiye?
+Customer: Lagbhag 45 lakh.
+Agent: Aap job karte hain ya apna business hai?
+Customer: Main bank clerk hoon.
+Agent: Aur aapki monthly income lagbhag kitni hai?
+Customer: 75 thousand mahine ki.
+Agent: Thank you. Aur aapki monthly income lagbhag kitni hai?
+Customer: Abhi toh bataya, 75 thousand!
+Agent: Hamare loan advisor ke saath free 15 minute ki call ke liye kaunsa din aur time theek rahega?
+Customer: Shanivaar shaam 6 baje.
+Agent: Thank you, aapki advisor call Shanivaar shaam 6 baje ke liye book ho gayi hai. Aapko confirmation message mil jayega.`;
+
 const TABS = {
   'Score a call'(D) {
     const byCheck = Object.fromEntries(D.checks.map(c => [c.id, c]));
@@ -64,6 +81,33 @@ const TABS = {
       intro(`Pick a call. The judge (${VNAME(D.judge)}, Qwen 2.5 3B) read the whole transcript, scored six checks and copied the exact words behind every FAIL; flagged turns are outlined and the quote is highlighted. "Reference" is the label the judge is measured against.`),
       h('div', { class: 'control' }, 'Call', sel),
       h('div', { class: 'explorer' }, h('div', { class: 'card' }, chat), side));
+  },
+
+  'Try your own call'(D) {
+    const byCheck = Object.fromEntries(D.checks.map(c => [c.id, c]));
+    const ta = h('textarea', { id: 'paste', rows: 14, spellcheck: 'false' });
+    ta.value = SAMPLE;
+    const out = h('div', { 'aria-live': 'polite' });
+    function run() {
+      let r;
+      try { r = CQRules.run(ta.value); } catch (e) { out.replaceChildren(h('p', { class: 'err', role: 'alert', text: e.message })); return; }
+      out.replaceChildren(h('div', { class: 'card' },
+        h('p', { class: 'sub', text: `${r.turns.length} turns parsed · rule checks run in your browser, nothing is uploaded` }),
+        h('ul', { class: 'checks' }, Object.entries(r.verdicts).map(([cid, [fail, turn, quote]]) => h('li', {},
+          h('div', { class: 'row1' }, h('span', { text: byCheck[cid].name }), h('span', { class: 'pill ' + (fail ? 'fail' : 'pass'), text: fail ? 'FAIL' : 'PASS' })),
+          fail ? h('div', { class: 'why', text: `${turn != null ? 'Turn ' + turn + ': ' : ''}"${quote}"` }) : null))),
+        h('p', { class: 'sub demo-note', text: 'Demo mode: Compliance, Correct outcome and Polite tone need an LLM, so they are not scored here. Run the full judge locally with Ollama or any OpenAI-compatible API (see Rubric & use).' })));
+    }
+    ta.addEventListener('input', run);
+    run();
+    return section(
+      intro('Paste a transcript as "Agent: ..." / "Customer: ..." lines (Hindi, Hinglish or English). The three rule checks of the hybrid judge (the same code as callqa/rules.py, ported to JavaScript and tested for identical results) update as you type.'),
+      h('div', { class: 'explorer' },
+        h('div', { class: 'card' }, h('label', { for: 'paste', class: 'sub', text: 'Transcript' }), ta,
+          h('div', { class: 'actions', style: 'margin-top:8px' },
+            h('button', { type: 'button', class: 'ghost', text: 'Load sample', onclick: () => { ta.value = SAMPLE; run(); } }),
+            h('button', { type: 'button', class: 'ghost', text: 'Clear', onclick: () => { ta.value = ''; ta.focus(); out.replaceChildren(); } }))),
+        out));
   },
 
   'Judge accuracy'(D) {
@@ -123,7 +167,7 @@ const TABS = {
       h('div', { class: 'rubric' }, D.checks.map(c => h('div', { class: 'card' }, h('h3', { text: c.name }), h('p', { class: 'sub', text: c.definition })))),
       h('div', { class: 'card', style: 'margin-top:14px' }, h('h3', { text: 'Run it on your own transcript' }),
         h('p', { class: 'sub', text: 'Write the call as "Agent: ..." / "Customer: ..." lines, then:' }),
-        h('pre', { class: 'cmd', text: 'ollama pull qwen2.5:3b\npip install -r requirements.txt\npython -m callqa score examples/hinglish_repeat_question.txt   # hybrid judge by default\npython -m callqa batch data/calls.db   # every call into SQLite' })));
+        h('pre', { class: 'cmd', text: 'pip install -r requirements.txt\npython -m callqa score --demo examples/*.txt   # no LLM: rule checks only\n\nollama pull qwen2.5:3b   # or: export CALLQA_PROVIDER=openai CALLQA_API_KEY=... CALLQA_MODEL=gpt-4o-mini\npython -m callqa score examples/hinglish_repeat_question.txt   # full hybrid judge\npython -m callqa batch data/calls.db   # every call into SQLite' })));
   },
 };
 
